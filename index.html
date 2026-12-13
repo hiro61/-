@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>粒子ブラックホール</title>
-<meta name="claude:search" content="数十万から百万個の極細の白い粒子でできた降着円盤が、重力レンズで上下に回り込みながらブラックホールの周りを周回するインタラクティブな3D観察ビュー。ドラッグで視点を回転し、ホイールやピンチでズームして観察できる。調整パネルでドップラー効果、円盤の厚さ、スピン、残像、色、明るさを変えられる。観察用の人工衛星が周回し、クリックで探査機を投げ込んだり、落下ダイブで事象の地平線近くまで降下して時間の遅れを体験できる。黒背景のモノクロで、星空とHUD風の数値表示がつく。シュワルツシルト時空の光の曲がりを計算したWebGLパーティクル表現。">
+<meta name="claude:search" content="数十万から百万個の極細の白い粒子でできた降着円盤が、重力レンズで上下に回り込みながらブラックホールの周りを周回するインタラクティブな3D観察ビュー。ドラッグで視点を回転し、ホイールやピンチでズームして観察できる。調整パネルでドップラー効果、円盤の厚さ、スピン、残像、色、明るさを変えられる。観察用の人工衛星が周回し、背景の銀河や星雲が重力レンズで歪んで二重に見え、音ボタンで距離に応じて低くなる重力のドローン音も鳴らせる。クリックで探査機を投げ込んだり、落下ダイブで事象の地平線近くまで降下して時間の遅れを体験できる。黒背景のモノクロで、星空とHUD風の数値表示がつく。シュワルツシルト時空の光の曲がりを計算したWebGLパーティクル表現。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -19,7 +19,7 @@ canvas:active{cursor:grabbing}
 #hr{top:max(16px,env(safe-area-inset-top,0px));right:16px;text-align:right}
 .hud b{font-weight:500;color:#fff}
 .hud i{font-style:normal;color:rgba(200,205,215,.5)}
-#hint{position:fixed;left:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));color:rgba(210,214,222,.55);font-family:"Noto Sans JP",sans-serif;pointer-events:none}
+#hint{position:fixed;left:16px;bottom:calc(max(16px,env(safe-area-inset-bottom,0px)) + 56px);color:rgba(210,214,222,.55);font-family:"Noto Sans JP",sans-serif;pointer-events:none}
 #ui{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;max-width:calc(100% - 32px);font-family:"Noto Sans JP",sans-serif}
 #ui button,#ui label{min-height:40px;padding:0 14px;border:1px solid rgba(255,255,255,.22);background:rgba(0,0,0,.55);color:#e6e8ec;font:inherit;font-size:13px;border-radius:2px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;backdrop-filter:blur(4px)}
 #ui button:hover{border-color:rgba(255,255,255,.5)}
@@ -54,11 +54,12 @@ canvas:active{cursor:grabbing}
 <div id="hint">ドラッグで回転 ／ ホイール・ピンチでズーム ／ クリックで探査機を投下 ／ Spaceで一時停止</div>
 <div id="ui">
   <div class="seg" role="group" aria-label="粒子数">
-    <button id="n2" data-n="200000">20万</button><button id="n5" data-n="500000">50万</button><button id="n10" data-n="1000000">100万</button>
+    <button data-n="150000">15万</button><button data-n="300000">30万</button><button data-n="600000">60万</button><button data-n="1000000">100万</button>
   </div>
   <label for="spd">速度 <input id="spd" type="range" min="0" max="3" step="0.05" value="1"></label>
   <button id="pause" aria-pressed="false">一時停止</button>
   <button id="dv" aria-pressed="false">落下ダイブ</button>
+  <button id="snd" aria-pressed="false">音</button>
   <button id="pnl" aria-pressed="false" aria-controls="panel">調整</button>
   <button id="hudt" aria-pressed="true">HUD</button>
   <button id="reset">視点リセット</button>
@@ -137,6 +138,31 @@ function genDisk(N){
   }
   return a;
 }
+function genSky(NS){
+  const pts=[];
+  const nrm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);};
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const basis=c=>{const t1=nrm(cross(c,Math.abs(c[1])<.9?[0,1,0]:[1,0,0]));return[t1,cross(c,t1)];};
+  const st=genStars(NS);for(let i=0;i<NS;i++)pts.push(st[i*4],st[i*4+1],st[i*4+2],st[i*4+3]);
+  const at=(c,t1,t2,x,y)=>nrm([c[0]+t1[0]*x+t2[0]*y,c[1]+t1[1]*x+t2[1]*y,c[2]+t1[2]*x+t2[2]*y]);
+  function galaxy(c,size,q,tilt,n,bright){c=nrm(c);const [t1,t2]=basis(c),ct=Math.cos(tilt),stt=Math.sin(tilt);
+    for(let i=0;i<n;i++){let x,y,w;
+      if(Math.random()<.28){x=gauss()*size*.12;y=gauss()*size*.12;w=bright*(.6+Math.random()*.6);}
+      else{const rr=size*Math.pow(Math.random(),.65),arm=(Math.random()<.5?0:Math.PI),a=arm+rr/size*5.2+gauss()*.32;
+        x=rr*Math.cos(a);y=rr*Math.sin(a);w=bright*(.25+Math.random()*.5)*(1-.6*rr/size);}
+      y*=q;const X=x*ct-y*stt,Y=x*stt+y*ct;const d=at(c,t1,t2,X,Y);pts.push(d[0],d[1],d[2],w);}}
+  function nebula(c,spread,blobs,n,bright){c=nrm(c);const [t1,t2]=basis(c);
+    for(let b=0;b<blobs;b++){const bx=gauss()*spread,by=gauss()*spread*.5,sg=spread*(.15+Math.random()*.25);
+      for(let i=0;i<n;i++){const d=at(c,t1,t2,bx+gauss()*sg,by+gauss()*sg);pts.push(d[0],d[1],d[2],bright*(.4+Math.random()));}}}
+  // default camera looks from C=(0.342,0.070,0.938); a galaxy sits just behind the hole so its light is visibly lensed
+  galaxy([-0.342+0.11,-0.070+0.025,-0.938-0.04],.075,.55,.6,9000,.05);
+  galaxy([-0.9,0.25,-0.2],.06,.35,1.1,5000,.045);
+  galaxy([0.4,0.55,-0.7],.045,.8,.2,3500,.045);
+  galaxy([-0.3,-0.6,0.7],.05,.45,2.0,3500,.04);
+  nebula([-0.2,0.35,-0.9],.16,14,700,.012);
+  nebula([0.8,-0.25,0.5],.13,10,600,.012);
+  return new Float32Array(pts);
+}
 function genStars(N){
   const a=new Float32Array(N*4);
   for(let i=0;i<N;i++){
@@ -190,7 +216,6 @@ void main(){
   float base=uImg<.5?psi:(uImg<1.5?6.2831853-psi:6.2831853+psi);
   vec3 dir=(uImg>.5&&uImg<1.5)?-e:e;
   float b=lensB(r,base);
-  b=lensB(r,base+asin(min(b/uD,1.)));
   b=lensB(r,base+asin(min(b/uD,1.)));
   float th=asin(clamp(b/uD*sqrt(1.-1./uD),0.,.999));
   vec2 sc=vec2(dot(dir,uRight),dot(dir,uUp))*tan(th);
@@ -258,7 +283,6 @@ void main(){
   vec3 dir=(uImg>.5&&uImg<1.5)?-e:e;
   float b=lensB(r,base);
   b=lensB(r,base+asin(min(b/uD,1.)));
-  b=lensB(r,base+asin(min(b/uD,1.)));
   float th=asin(clamp(b/uD*sqrt(1.-1./uD),0.,.999));
   vec2 sc=vec2(dot(dir,uRight),dot(dir,uUp))*tan(th);
   vec3 v=P-uCam;float vz=dot(v,uFwd);
@@ -301,9 +325,9 @@ void main(){
   const dvao=gl.createVertexArray();gl.bindVertexArray(dvao);
   gl.bindBuffer(gl.ARRAY_BUFFER,seg);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,1,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(1,1);
-  const NS=9000,sbuf=gl.createBuffer();
+  const sky=genSky(9000),NS=sky.length/4,sbuf=gl.createBuffer();
   const svao=gl.createVertexArray();gl.bindVertexArray(svao);
-  gl.bindBuffer(gl.ARRAY_BUFFER,sbuf);gl.bufferData(gl.ARRAY_BUFFER,genStars(NS),gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER,sbuf);gl.bufferData(gl.ARRAY_BUFFER,sky,gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
   const evao=gl.createVertexArray();
   gl.bindVertexArray(null);
@@ -399,7 +423,7 @@ void main(){
   let W=0,Ht=0,dpr=1,T0,T1,T2,rScale=1;
   function resize(){
     const cw=cv.clientWidth||innerWidth,ch=cv.clientHeight||innerHeight;
-    dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(4.2e6/(cw*ch)))*rScale;
+    dpr=Math.min(devicePixelRatio||1,2,1.75,Math.sqrt(3e6/(cw*ch)))*rScale;
     const w=Math.max(1,Math.round(cw*dpr)),h=Math.max(1,Math.round(ch*dpr));
     if(w===W&&h===Ht)return;
     W=w;Ht=h;cv.width=w;cv.height=h;
@@ -435,6 +459,43 @@ void main(){
   cv.addEventListener('wheel',e=>{e.preventDefault();if(dive)return;tgt.D*=Math.exp(e.deltaY*(e.deltaMode?0.05:0.0012));clampT();},{passive:false});
   $('reset').onclick=()=>{if(dive)endDive();Object.assign(tgt,DEF);};
   const DMIN=3;
+  /* ---------- sound (Web Audio, generated; no files) ---------- */
+  let au=null,sndOn=false;
+  function initAudio(){
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+    const ctx=new AC(),master=ctx.createGain();master.gain.value=0;master.connect(ctx.destination);
+    const comp=ctx.createDynamicsCompressor();comp.connect(master);
+    const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=260;lp.Q.value=5;lp.connect(comp);
+    const mk=(type,gain)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;g.gain.value=gain;o.connect(g).connect(lp);o.start();return o;};
+    const o1=mk('sawtooth',.08),o2=mk('sawtooth',.08),o3=mk('sine',.35);
+    const nb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),nd=nb.getChannelData(0);let br=0;
+    for(let i=0;i<nd.length;i++){br=(br+.02*(Math.random()*2-1))/1.02;nd[i]=br*3.5;}
+    const ns=ctx.createBufferSource();ns.buffer=nb;ns.loop=true;const nf=ctx.createBiquadFilter();nf.type='lowpass';nf.frequency.value=400;
+    const ng=ctx.createGain();ng.gain.value=.5;ns.connect(nf).connect(ng).connect(comp);ns.start();
+    const lfo=ctx.createOscillator(),lg=ctx.createGain();lfo.frequency.value=.12;lg.gain.value=110;lfo.connect(lg).connect(lp.frequency);lfo.start();
+    const echo=ctx.createDelay(2),fb=ctx.createGain(),eg=ctx.createGain();echo.delayTime.value=.42;fb.gain.value=.38;eg.gain.value=.5;
+    echo.connect(fb).connect(echo);echo.connect(eg).connect(master);
+    return{ctx,master,comp,lp,o1,o2,o3,lfo,nf,echo};
+  }
+  $('snd').onclick=async()=>{
+    if(!au)au=initAudio();if(!au){$('snd').textContent='音（非対応）';return;}
+    sndOn=!sndOn;const t=au.ctx.currentTime;
+    try{if(sndOn)await au.ctx.resume();}catch(e){}
+    au.master.gain.cancelScheduledValues(t);au.master.gain.setTargetAtTime(sndOn?.55:0,t,sndOn?1.2:.25);
+    $('snd').setAttribute('aria-pressed',String(sndOn));};
+  function ping(freq,vol){if(!au||!sndOn)return;const c=au.ctx,t=c.currentTime,o=c.createOscillator(),g=c.createGain();
+    o.type='sine';o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq*.97,t+.5);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.16*vol,t+.006);g.gain.exponentialRampToValueAtTime(.0005,t+.7);
+    o.connect(g);g.connect(au.comp);g.connect(au.echo);o.start(t);o.stop(t+.75);}
+  function updAudio(D,now){
+    if(!au||!sndOn)return;const t=au.ctx.currentTime,k=Math.min(1,Math.sqrt(Math.max(D-2.5,0)/27));
+    const f=27+46*k;
+    au.o1.frequency.setTargetAtTime(f,t,.4);au.o2.frequency.setTargetAtTime(f*1.007,t,.4);au.o3.frequency.setTargetAtTime(f*.5,t,.4);
+    au.lp.frequency.setTargetAtTime(140+220*k,t,.4);au.lfo.frequency.setTargetAtTime(.04+.14*k,t,.6);au.nf.frequency.setTargetAtTime(160+420*k,t,.5);
+    for(const pr of probes){const r=Math.hypot(...pr.p),g=Math.sqrt(Math.max(1-1/r,1e-4));
+      if(!pr.np)pr.np=now+250;
+      if(now>=pr.np){if(pr.life>.02&&!paused)ping(660*g+40,pr.life*Math.min(1,g*1.3));pr.np=now+Math.min(9000,850/(g*g));}}
+  }
   function endDive(){dive=null;Object.assign(tgt,DEF);$('dv').textContent='落下ダイブ';$('dv').setAttribute('aria-pressed','false');$('dive').hidden=true;}
   $('dv').onclick=()=>{if(dive){endDive();return;}
     dive={t:0,D0:cam.D,end:false};tgt.el=0.2;$('dv').textContent='ダイブ終了';$('dv').setAttribute('aria-pressed','true');$('dive').hidden=false;};
@@ -472,7 +533,8 @@ void main(){
   $('pnl').onclick=()=>{pn.hidden=!pn.hidden;$('pnl').setAttribute('aria-pressed',String(!pn.hidden));};
   function rIsco(a){const z1=1+Math.cbrt(1-a*a)*(Math.cbrt(1+a)+Math.cbrt(1-a)),z2=Math.sqrt(3*a*a+z1*z1);
     return Math.max(2,(3+z2-Math.sqrt((3-z1)*(3+z1+2*z2)))/2);}
-  setCount(matchMedia('(pointer: coarse)').matches?200000:500000);
+  const coarse=matchMedia('(pointer: coarse)').matches;if(coarse)rScale=.85;
+  setCount(coarse?150000:300000);
   let autoQ=true;
 
   /* ---------- loop ---------- */
@@ -494,7 +556,7 @@ void main(){
       `SHADOW Ø     <b>${sh.toFixed(2).padStart(7)}</b> °\n`+
       `T (COORD)    <b>${simT.toFixed(0).padStart(7)}</b> r<sub>s</sub>/c\n`+
       `INNER ORBITS <b>${orbits.toFixed(2).padStart(7)}</b>`;
-    $('hr').innerHTML=`FPS <b>${String(fps).padStart(4)}</b>\nPARTICLES <b>${fmtN(N)}</b>\nLENS IMAGES <b>3</b> <i>(direct / secondary / ring)</i>\nVERTICES <b>${fmtN(N*3.5)}</b>\nRENDER SCALE <b>${Math.round(rScale*100)}%</b>\nOBS-SAT r <b>${satR.toFixed(1)}</b> r_s  dτ/dt <b>${Math.sqrt(1-1/satR).toFixed(3)}</b>\nPROBES <b>${probes.length}</b>\n\n`+
+    $('hr').innerHTML=`FPS <b>${String(fps).padStart(4)}</b>\nPARTICLES <b>${fmtN(N)}</b>\nLENS IMAGES <b>3</b> <i>(direct / secondary / ring)</i>\nVERTICES <b>${fmtN(Math.round(N*3.25))}</b>\nRENDER SCALE <b>${Math.round(rScale*100)}%</b>\nOBS-SAT r <b>${satR.toFixed(1)}</b> r_s  dτ/dt <b>${Math.sqrt(1-1/satR).toFixed(3)}</b>\nPROBES <b>${probes.length}</b>\n\n`+
       `<i>r_s           1.000</i>\n<i>PHOTON SPHERE 1.500 r_s</i>\n<i>b_crit        2.598 r_s</i>\n<i>DISK INNER    ${ri.toFixed(3)} r_s</i>\n<i>T_orb(INNER) ${(2*Math.PI/omI).toFixed(1)} r_s/c</i>\n<i>DOPPLER ${prm.dop.toFixed(2)}  SPIN ${prm.spin.toFixed(2)}</i>`+
       (hdrOK?'':'\n<i>HDR off</i>');
   }
@@ -510,7 +572,7 @@ void main(){
       if(now-start>2500){
         if(fps<28){if(!slowSince)slowSince=now;else if(now-slowSince>1500){slowSince=0;
             if(rScale>0.76)rScale=Math.max(0.75,rScale*0.85);
-            else if(autoQ&&N>200000)setCount(N>500000?500000:200000);
+            else if(autoQ&&N>150000)setCount(N>600000?600000:N>300000?300000:150000);
             else if(rScale>0.5)rScale=Math.max(0.5,rScale*0.85);}}
         else{slowSince=0;if(fps>55&&rScale<1){if(++fastN>6){rScale=Math.min(1,rScale*1.1);fastN=0;}}else fastN=0;}}
       if(now-start>15000)autoQ=false;}
@@ -541,10 +603,11 @@ void main(){
     gl.uniform1f(u.uTanHalf,tanHalf);gl.uniform1f(u.uAspect,aspect);
     gl.uniform1f(u.uGain,0.011*(500000/N)*Math.sqrt(W*Ht/2.2e6));
     gl.bindVertexArray(dvao);
-    for(const i of [0,1,2]){gl.uniform1f(u.uImg,i);gl.uniform1f(u.uMul,1<<i);gl.drawArraysInstanced(gl.LINES,0,2,N>>i);}
+    for(const i of [0,1,2]){gl.uniform1f(u.uImg,i);const sh=[0,1,3][i];gl.uniform1f(u.uMul,1<<sh);gl.drawArraysInstanced(gl.LINES,0,2,N>>sh);}
     // satellite + probes
     stepProbes(paused?0:dt*speed*12,paused?0:dt);
     satR=buildObjects(simT,now).r;
+    updAudio(cam.D,now);
     gl.useProgram(PO.p);const ou=PO.u;
     gl.uniform1i(ou.uLens,0);gl.uniform3fv(ou.uCam,C);gl.uniform3fv(ou.uRight,R);gl.uniform3fv(ou.uUp,U);gl.uniform3fv(ou.uFwd,F);
     gl.uniform1f(ou.uD,D);gl.uniform1f(ou.uTanHalf,tanHalf);gl.uniform1f(ou.uAspect,aspect);gl.uniform1f(ou.uGain,.55);
