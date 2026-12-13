@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>粒子ブラックホール</title>
+<title>粒子ブラックホール ver.2</title>
 <meta name="claude:search" content="数十万から百万個の極細の白い粒子でできた降着円盤が、重力レンズで上下に回り込みながらブラックホールの周りを周回するインタラクティブな3D観察ビュー。ドラッグで視点を回転し、ホイールやピンチでズームして観察できる。調整パネルでドップラー効果、円盤の厚さ、スピン、残像、色、明るさを変えられる。観察用の人工衛星が周回し、背景の銀河や星雲が重力レンズで歪んで二重に見え、音ボタンで距離に応じて低くなる重力のドローン音も鳴らせる。クリックで探査機を投げ込んだり、落下ダイブで事象の地平線近くまで降下して時間の遅れを体験できる。黒背景のモノクロで、星空とHUD風の数値表示がつく。シュワルツシルト時空の光の曲がりを計算したWebGLパーティクル表現。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
@@ -70,7 +70,7 @@ canvas:active{cursor:grabbing}
 {
 const $=id=>document.getElementById(id);
 const BC=Math.sqrt(27)/2;            // critical impact parameter (rs=1)
-const LK=160, LM=512, RMIN=2, RMAX=90, PSIMAX=10;
+const LK=176, LM=768, RMIN=1.55, RMAX=90, PSIMAX=14, SM=1024;
 
 /* ---------- Schwarzschild light-bending table: b(r, psi) ---------- */
 function buildLens(){
@@ -79,51 +79,67 @@ function buildLens(){
   const bs=[];
   for(let i=0;i<300;i++)bs.push(1e-3+(BC*0.99-1e-3)*i/299);
   for(let i=0;i<150;i++)bs.push(BC*(1-Math.pow(10,-2-4*i/149)));
-  for(let i=0;i<600;i++)bs.push(BC+Math.pow(10,-7+7*i/599));
+  for(let i=0;i<700;i++)bs.push(BC+Math.pow(10,-8+8*i/699));
   for(let i=1;i<500;i++)bs.push(BC+1+(RMAX*1.08-BC-1)*Math.pow(i/499,1.6));
   bs.sort((a,b)=>a-b);
   const NB=bs.length,P1=new Float32Array(NB*LK).fill(NaN),P2=new Float32Array(NB*LK).fill(NaN);
   const f=u=>-u+1.5*u*u;
-  for(let n=0;n<NB;n++){
-    const b=bs[n];let u=0,w=1/b,phi=0,inward=true,i=LK-1,j=0;
-    while(phi<PSIMAX+0.6){
-      const h=Math.min(0.01,0.003/Math.max(Math.abs(w),1e-9));
+  function trace(b,onIn,onOut){
+    let u=0,w=1/b,phi=0,inward=true;
+    while(phi<PSIMAX+0.8){
+      const h=Math.min(0.006,0.002/Math.max(Math.abs(w),1e-9));
       const k1u=w,k1w=f(u),k2u=w+.5*h*k1w,k2w=f(u+.5*h*k1u),k3u=w+.5*h*k2w,k3w=f(u+.5*h*k2u),k4u=w+h*k3w,k4w=f(u+h*k3u);
       const un=u+h/6*(k1u+2*k2u+2*k3u+k4u),wn=w+h/6*(k1w+2*k2w+2*k3w+k4w);
-      if(inward){
-        while(i>=0&&un>=uk[i]){P1[n*LK+i]=phi+h*(uk[i]-u)/(un-u);i--;}
-        if(wn<=0){inward=false;j=i+1;}
-      }else{
-        while(j<LK&&un<=uk[j]){P2[n*LK+j]=phi+h*(u-uk[j])/(u-un);j++;}
-        if(un<=0)break;
-      }
-      u=un;w=wn;phi+=h;
-      if(u>1)break;
+      if(inward){onIn&&onIn(u,un,phi,h);if(wn<=0)inward=false;}
+      else{onOut&&onOut(u,un,phi,h);if(un<=0)return phi+h*u/(u-un);}
+      u=un;w=wn;phi+=h;if(u>1)return -1;
     }
+    return -1;
   }
-  const tab=new Float32Array(LK*LM);
+  for(let n=0;n<NB;n++){
+    let i=LK-1,j=-1;
+    trace(bs[n],(u,un,phi,h)=>{while(i>=0&&un>=uk[i]){P1[n*LK+i]=phi+h*(uk[i]-u)/(un-u);i--;}},
+      (u,un,phi,h)=>{if(j<0)j=i+1;while(j<LK&&un<=uk[j]){P2[n*LK+j]=phi+h*(u-uk[j])/(u-un);j++;}});
+  }
+  // RG texture: R = impact parameter b, G = +1 photon leaves outward / -1 inward (before periapsis)
+  const tab=new Float32Array(LK*LM*2);
   for(let k=0;k<LK;k++){
-    const ps=[],bb=[];
-    for(let n=0;n<NB;n++){const p=P1[n*LK+k];if(p===p){ps.push(p);bb.push(bs[n]);}}
-    for(let n=NB-1;n>=0;n--){const p=P2[n*LK+k];if(p===p){ps.push(p);bb.push(bs[n]);}}
+    const ps=[],bb=[],sg=[];
+    for(let n=0;n<NB;n++){const p=P1[n*LK+k];if(p===p){ps.push(p);bb.push(bs[n]);sg.push(1);}}
+    for(let n=NB-1;n>=0;n--){const p=P2[n*LK+k];if(p===p){ps.push(p);bb.push(bs[n]);sg.push(-1);}}
     for(let q=1;q<ps.length;q++)if(ps[q]<ps[q-1])ps[q]=ps[q-1];
     let q=0;const L=ps.length;
     for(let m=0;m<LM;m++){
-      const psi=PSIMAX*m/(LM-1);let b;
+      const psi=PSIMAX*m/(LM-1);let b,g;
       while(q<L-2&&ps[q+1]<psi)q++;
-      if(psi<=ps[0])b=bb[0];
-      else if(psi>=ps[L-1])b=bb[L-1];
-      else{const t=(psi-ps[q])/Math.max(ps[q+1]-ps[q],1e-9);b=bb[q]+Math.min(Math.max(t,0),1)*(bb[q+1]-bb[q]);}
-      tab[k*LM+m]=b;
+      if(psi<=ps[0]){b=bb[0];g=1;}
+      else if(psi>=ps[L-1]){b=bb[L-1];g=-1;}
+      else{const t=Math.min(Math.max((psi-ps[q])/Math.max(ps[q+1]-ps[q],1e-9),0),1);b=bb[q]+t*(bb[q+1]-bb[q]);g=sg[q]+t*(sg[q+1]-sg[q]);}
+      tab[(k*LM+m)*2]=b;tab[(k*LM+m)*2+1]=g;
     }
   }
-  return tab;
+  // sky table: for light from infinity, total sweep S(x), x=1/b  ->  x(S) for S in [pi, 5pi]
+  const xs=[],Ss=[];
+  const xl=[];for(let i=0;i<400;i++)xl.push(1e-4+(0.9/BC-1e-4)*i/399);for(let j=0;j<600;j++)xl.push((1/BC)*(1-0.1*Math.pow(10,-7*j/599)));
+  for(const x of xl){const S=trace(1/x);if(S>0){xs.push(x);Ss.push(S);}}
+  for(let q2=1;q2<Ss.length;q2++)if(Ss[q2]<Ss[q2-1])Ss[q2]=Ss[q2-1];
+  const sky=new Float32Array(SM);let q=0;
+  for(let m=0;m<SM;m++){const S=Math.PI+4*Math.PI*m/(SM-1);
+    if(S<=Math.PI+2*xs[0]){sky[m]=(S-Math.PI)/2;continue;}
+    while(q<Ss.length-2&&Ss[q+1]<S)q++;
+    if(S>=Ss[Ss.length-1]){sky[m]=xs[xs.length-1];continue;}
+    const t=Math.min(Math.max((S-Ss[q])/Math.max(Ss[q+1]-Ss[q],1e-9),0),1);sky[m]=xs[q]+t*(xs[q+1]-xs[q]);}
+  return {tab,sky};
 }
 
 function gauss(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*v);}
 function genDisk(N){
   const a=new Float32Array(N*4);
+  const CL=[];for(let c=0;c<70;c++)CL.push([3.3+12*Math.pow(Math.random(),1.5),Math.random()*6.2831853]);
   for(let i=0;i<N;i++){
+    const q=Math.random();
+    if(q<.03){a[i*4]=-1;a[i*4+1]=Math.random()*6.2831853;a[i*4+2]=0;a[i*4+3]=Math.random();continue;}
+    if(q<.06){const c=CL[(Math.random()*CL.length)|0];a[i*4]=c[0]+gauss()*.07*c[0]/5;a[i*4+1]=c[1]+gauss()*.05;a[i*4+2]=gauss()*(0.007*c[0]+0.012);a[i*4+3]=1+Math.random()*.999;continue;}
     let r;
     if(Math.random()<0.9){
       for(;;){r=2.9+15*Math.pow(Math.random(),1.7);
@@ -159,6 +175,14 @@ function genSky(NS){
   galaxy([-0.9,0.25,-0.2],.06,.35,1.1,5000,.045);
   galaxy([0.4,0.55,-0.7],.045,.8,.2,3500,.045);
   galaxy([-0.3,-0.6,0.7],.05,.45,2.0,3500,.04);
+  {const nb=nrm([0.25,0.92,-0.3]),[u1,u2]=basis(nb);
+    for(let i=0;i<32000;i++){const lon=Math.random()*6.2831853,cl=Math.cos(lon),sl=Math.sin(lon);
+      const den=.55+.45*Math.sin(lon*3.1)*Math.sin(lon*1.7+1.3);if(Math.random()>den)continue;
+      const lat=gauss()*.085*(1+.4*Math.sin(lon*2.3));
+      let w=.018+Math.pow(Math.random(),4)*.12;
+      if(Math.abs(lat-.012*Math.sin(lon*5.))<.012&&Math.random()<.8)w*=.15;
+      const u=[u1[0]*cl+u2[0]*sl,u1[1]*cl+u2[1]*sl,u1[2]*cl+u2[2]*sl],cb=Math.cos(lat),sb=Math.sin(lat);
+      pts.push(u[0]*cb+nb[0]*sb,u[1]*cb+nb[1]*sb,u[2]*cb+nb[2]*sb,w);}}
   nebula([-0.2,0.35,-0.9],.16,14,700,.012);
   nebula([0.8,-0.25,0.5],.13,10,600,.012);
   return new Float32Array(pts);
@@ -194,71 +218,112 @@ uniform vec3 uCam,uRight,uUp,uFwd;
 uniform float uD,uTime,uTrail,uImg,uTanHalf,uAspect,uGain,uDop,uThick,uSpin,uRin,uColor,uMul;
 out float vI;
 out vec3 vC;
-const float PSIMAX=${PSIMAX.toFixed(1)},RMIN=${RMIN.toFixed(1)},RMAX=${RMAX.toFixed(1)},LM=${LM}.0,LK=${LK}.0;
-float lensB(float r,float psi){
+const float PSIMAX=${PSIMAX.toFixed(1)},RMIN=${RMIN.toFixed(2)},RMAX=${RMAX.toFixed(1)},LM=${LM}.0,LK=${LK}.0,PI=3.14159265,TAU=6.2831853;
+vec2 lensB(float r,float psi){
   float kr=log(r/RMIN)/log(RMAX/RMIN);
   vec2 uv=vec2((clamp(psi,0.,PSIMAX)/PSIMAX*(LM-1.)+.5)/LM,(clamp(kr,0.,1.)*(LK-1.)+.5)/LK);
-  return texture(uLens,uv).r;
+  return texture(uLens,uv).rg;
 }
-void main(){
-  float r0=aP.x-2.9+uRin,s=aP.w;
-  float om=2./(pow(2.*r0,1.5)+uSpin);
-  float a=aP.y+om*(uTime-aEnd*uTrail*(uImg<.5?1.:.1));
-  float m=2.+floor(fract(s*7.13)*4.);
-  float rr=r0*(1.+.035*sin(a*m+s*40.));
-  vec3 P=vec3(rr*cos(a),uThick*aP.z*(1.+.3*sin(a*3.+s*17.)),rr*sin(a));
-  float r=length(P);
-  vec3 Ph=P/r,nc=uCam/uD;
-  float c=clamp(dot(Ph,nc),-1.,1.);
-  float psi=acos(c);
-  vec3 e=Ph-c*nc;float el=length(e);
-  e=el>1e-5?e/el:uRight;
-  float base=uImg<.5?psi:(uImg<1.5?6.2831853-psi:6.2831853+psi);
-  vec3 dir=(uImg>.5&&uImg<1.5)?-e:e;
-  float b=lensB(r,base);
-  b=lensB(r,base+asin(min(b/uD,1.)));
+// lensed screen position of world point P for image n; returns xy and w=visibility, also photon emission direction kd and impact b
+vec3 lensProj(vec3 P,float img,out vec3 kd,out float bOut){
+  float r=length(P);vec3 Ph=P/r,nc=uCam/uD;
+  float c=clamp(dot(Ph,nc),-1.,1.),psi=acos(c);
+  vec3 e=nc-c*Ph;float tl=length(e);vec3 t0=tl>1e-5?e/tl:uUp;      // tangent at P toward the camera
+  vec3 ep=Ph-c*nc;float el=length(ep);ep=el>1e-5?ep/el:uRight;       // image-plane direction
+  float base;vec3 dir;float side;
+  if(img<.5){base=psi;dir=ep;side=1.;}
+  else if(img<1.5){base=TAU-psi;dir=-ep;side=-1.;}
+  else if(img<2.5){base=TAU+psi;dir=ep;side=1.;}
+  else{base=2.*TAU-psi;dir=-ep;side=-1.;}
+  vec2 L=lensB(r,base);
+  L=lensB(r,base+asin(min(L.x/uD,1.)));
+  float b=L.x;bOut=b;
+  float sa=min(b/r*sqrt(max(1.-1./r,1e-4)),1.),ca=clamp(L.y,-1.,1.)*sqrt(1.-sa*sa);
+  kd=normalize(ca*Ph+sa*side*t0);
   float th=asin(clamp(b/uD*sqrt(1.-1./uD),0.,.999));
   vec2 sc=vec2(dot(dir,uRight),dot(dir,uUp))*tan(th);
   vec3 v=P-uCam;float vz=dot(v,uFwd);
   vec2 sl=vec2(dot(v,uRight),dot(v,uUp))/max(vz,1e-3);
-  float bl=uImg<.5?smoothstep(.45*uD,.75*uD,r)*smoothstep(.0,.3*uD,dot(P,nc)):0.;
-  vec2 sp=mix(sc,sl,bl);
+  float bl=img<.5?smoothstep(.45*uD,.75*uD,r)*smoothstep(.0,.3*uD,dot(P,nc)):0.;
+  if(bl>0.)kd=mix(kd,normalize(uCam-P),bl);
   float vis=1.;
   if(bl>0.&&vz<.05)vis=0.;
-  if(uImg>.5)vis*=1.-smoothstep(.35*uD,.6*uD,r);
-  gl_Position=vis>0.?vec4(sp.x/(uTanHalf*uAspect),sp.y/uTanHalf,0.,1.):vec4(2.,2.,2.,1.);
-  float g=sqrt(max(1.-1./r,0.));
-  float k=uImg<.5?1.:(uImg<1.5?.6:.45);
-  float be=min(sqrt(.5/max(r-1.,.6)),.7);
+  if(img>.5)vis*=1.-smoothstep(.35*uD,.6*uD,r);
+  return vec3(mix(sc,sl,bl),vis);
+}
+
+vec3 bbody(float t){ // normalised temperature -> rgb (approx. blackbody, red..white..blue)
+  t=clamp(t,0.,2.5);
+  vec3 c=t<1.?mix(vec3(.55,.08,0.),vec3(1.,.78,.55),smoothstep(.15,1.,t)):mix(vec3(1.,.78,.55),vec3(.62,.75,1.),smoothstep(1.,2.3,t));
+  return c;
+}
+void main(){
+  float s=fract(aP.w),hot=step(1.,aP.w),plunge=step(aP.x,0.);
+  float T=uTime-aEnd*uTrail*(uImg<.5?1.:.1);
+  float r0,a;
+  float omI=2./(pow(2.*uRin,1.5)+uSpin);
+  if(plunge>.5){                       // gas spiralling in from the inner edge to the horizon
+    float ph=fract(T*.0035+s*7.31);
+    r0=uRin-(uRin-1.58)*ph*ph;
+    a=aP.y+omI*T+4.*ph*ph*ph;
+  }else{
+    r0=aP.x-2.9+uRin;
+    float om=2./(pow(2.*r0,1.5)+uSpin);
+    a=aP.y+om*T;
+  }
+  float m=2.+floor(fract(s*7.13)*4.);
+  float rr=r0*(1.+.03*sin(a*m+s*40.)*(1.-plunge));
+  float hz=uThick*aP.z*(1.+.3*sin(a*3.+s*17.))*(1.-plunge);
+  vec3 P=vec3(rr*cos(a),hz,rr*sin(a));
+  vec3 kd;float b;
+  vec3 sp=lensProj(P,uImg,kd,b);
+  float r=length(P);
+  gl_Position=sp.z>0.?vec4(sp.x/(uTanHalf*uAspect),sp.y/uTanHalf,0.,1.):vec4(2.,2.,2.,1.);
+  // emission: Novikov-Thorne flux profile (zero torque at the inner edge)
+  float x=max(r0/uRin,1.0001);
+  float fnt=pow(x,-3.)*(1.-inversesqrt(x))/.0568;
+  float emis=plunge>.5?.35*(1.-smoothstep(.0,1.,(uRin-r0)/(uRin-1.58))):pow(fnt,.8);
+  // spiral density waves + turbulence + shearing hot spots
+  float arms=.62+.38*pow(.5+.5*sin(2.*a-5.5*log(r0)-.0035*uTime),2.)+.12*sin(3.*a+9.*log(r0)+s*3.);
+  emis*=arms*(1.+2.2*hot);
+  // relativistic Doppler + gravitational redshift: g = delta*sqrt(1-1/r)
+  float be=plunge>.5?.6:min(sqrt(.5/max(r-1.,.55)),.72);
   vec3 tv=vec3(-sin(a),0.,cos(a));
-  float ca=dot(tv,normalize(uCam-P));
-  float dl=1./(inversesqrt(1.-be*be)*(1.-be*ca));
-  float dop=pow(dl,3.*uDop);
-  vI=uGain*uMul*pow(3./r0,1.35)*g*k*(.25+.75*fract(s*91.7))*vis*(1.-.75*aEnd)*dop;
-  float t=clamp(dl*mix(1.,g,.5)-.55,0.,1.);
-  vec3 hue=t<.5?mix(vec3(1.,.42,.12),vec3(1.,.82,.6),t*2.):mix(vec3(1.,.82,.6),vec3(.72,.84,1.),t*2.-1.);
-  vC=mix(vec3(.96,.975,1.),hue,uColor);
+  float dl=sqrt(1.-be*be)/(1.-be*dot(tv,kd));
+  float gg=dl*sqrt(max(1.-1./r,0.));
+  float boost=pow(gg,4.*uDop)*pow(sqrt(max(1.-1./r,0.)),-4.*uDop*.5);
+  float k=uImg<.5?1.:(uImg<1.5?.6:(uImg<2.5?.45:.35));
+  vI=uGain*uMul*emis*k*(.3+.7*fract(s*91.7))*sp.z*(1.-.75*aEnd)*boost;
+  float tN=pow(x,-.75)*pow(max(1.-inversesqrt(x),0.),.25)/.488;
+  vC=mix(vec3(.96,.975,1.),bbody(gg*tN*1.05+.15),uColor);
 }`;
   const diskFS=H+`in float vI;in vec3 vC;out vec4 o;void main(){o=vec4(vI*vC,1.);}`;
 
   const starVS=H+`
 layout(location=0) in vec4 aS;
-uniform vec3 uRight,uUp,uFwd;
-uniform float uD,uTanHalf,uAspect,uDpr,uImg,uShadow;
+uniform sampler2D uSky;
+uniform vec3 uCam,uRight,uUp,uFwd;
+uniform float uD,uTanHalf,uAspect,uDpr,uImg;
 out float vI;
+const float PI=3.14159265,SM=${SM}.0;
+float skyX(float S){float t=(S-PI)/(4.*PI);if(t<=0.)return 0.;return texture(uSky,vec2((clamp(t,0.,1.)*(SM-1.)+.5)/SM,.5)).r;}
 void main(){
-  vec3 s=aS.xyz;
-  float beta=acos(clamp(dot(s,uFwd),-1.,1.));
-  vec2 p=vec2(dot(s,uRight),dot(s,uUp));float pl=length(p);vec2 e=pl>1e-6?p/pl:vec2(1.,0.);
-  float tE2=2./uD,sq=sqrt(beta*beta+4.*tE2),th;
-  float u=beta/sqrt(tE2);float A=(u*u+2.)/max(u*sqrt(u*u+4.),1e-4);float mg;
-  if(uImg<.5){th=(beta+sq)*.5;mg=(A+1.)*.5;}else{th=(sq-beta)*.5;e=-e;mg=(A-1.)*.5;}
-  mg=min(mg,5.);
-  bool vis=th<1.45&&th>uShadow*1.04&&mg>.02;
-  vec2 sc=e*tan(min(th,1.45));
+  vec3 s=aS.xyz,nc=uCam/uD;
+  float c=clamp(dot(s,nc),-1.,1.),psi=acos(c);
+  vec3 ep=s-c*nc;float el=length(ep);ep=el>1e-5?ep/el:uRight;
+  float S0=uImg<.5?psi:6.2831853-psi;vec3 dir=uImg<.5?ep:-ep;
+  float x=skyX(S0+.3/uD);
+  for(int i=0;i<2;i++){float bb=1./max(x,1e-6);x=skyX(S0+asin(min(bb/uD,1.)));}
+  float b=1./max(x,1e-6),kk=sqrt(1.-1./uD),sth=b/uD*kk;
+  float b2=1./max(skyX(S0+asin(min(b/uD,1.))+.004),1e-6);
+  float th=asin(min(sth,.9999));
+  float mu=abs(b*kk*kk*(b2-b)/.004/(uD*uD*max(cos(th),.05)*max(sin(psi),.02)));
+  mu=min(mu,6.);
+  bool vis=x>0.&&sth<.995&&mu>.01;
+  vec2 sc=vec2(dot(dir,uRight),dot(dir,uUp))*tan(min(th,1.5));
   gl_Position=vis?vec4(sc.x/(uTanHalf*uAspect),sc.y/uTanHalf,0.,1.):vec4(2.,2.,2.,1.);
-  vI=aS.w*mg;
-  gl_PointSize=uDpr*(1.2+1.4*min(aS.w*mg,1.6));
+  vI=aS.w*mu;
+  gl_PointSize=uDpr*(1.15+1.3*min(aS.w*mu,1.6));
 }`;
   const starFS=H+`in float vI;out vec4 o;void main(){float d=length(gl_PointCoord-.5)*2.;o=vec4(vI*vec3(.92,.95,1.)*(1.-smoothstep(.2,1.,d)),1.);}`;
 
@@ -268,7 +333,7 @@ uniform sampler2D uLens;
 uniform vec3 uCam,uRight,uUp,uFwd;
 uniform float uD,uImg,uTanHalf,uAspect,uGain;
 out float vI;out vec3 vC;
-const float PSIMAX=${PSIMAX.toFixed(1)},RMIN=${RMIN.toFixed(1)},RMAX=${RMAX.toFixed(1)},LM=${LM}.0,LK=${LK}.0;
+const float PSIMAX=${PSIMAX.toFixed(1)},RMIN=${RMIN.toFixed(2)},RMAX=${RMAX.toFixed(1)},LM=${LM}.0,LK=${LK}.0;
 float lensB(float r,float psi){
   float kr=log(r/RMIN)/log(RMAX/RMIN);
   vec2 uv=vec2((clamp(psi,0.,PSIMAX)/PSIMAX*(LM-1.)+.5)/LM,(clamp(kr,0.,1.)*(LK-1.)+.5)/LK);
@@ -316,16 +381,21 @@ void main(){
   const PO=prog(objVS,objFS),PD=prog(diskVS,diskFS),PS=prog(starVS,starFS),PDn=prog(fsVS,downFS),PB=prog(fsVS,blurFS),PC=prog(fsVS,compFS);
 
   const lensTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,lensTex);
-  gl.texImage2D(gl.TEXTURE_2D,0,lin32?gl.R32F:gl.R16F,LM,LK,0,gl.RED,gl.FLOAT,buildLens());
+  const LT=buildLens();
+  gl.texImage2D(gl.TEXTURE_2D,0,lin32?gl.RG32F:gl.RG16F,LM,LK,0,gl.RG,gl.FLOAT,LT.tab);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 
+  const skyTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,skyTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,lin32?gl.R32F:gl.R16F,SM,1,0,gl.RED,gl.FLOAT,LT.sky);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   const seg=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,seg);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,1]),gl.STATIC_DRAW);
   const pbuf=gl.createBuffer();
   const dvao=gl.createVertexArray();gl.bindVertexArray(dvao);
   gl.bindBuffer(gl.ARRAY_BUFFER,seg);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,1,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(1,1);
-  const sky=genSky(9000),NS=sky.length/4,sbuf=gl.createBuffer();
+  const sky=genSky(14000),NS=sky.length/4,sbuf=gl.createBuffer();
   const svao=gl.createVertexArray();gl.bindVertexArray(svao);
   gl.bindBuffer(gl.ARRAY_BUFFER,sbuf);gl.bufferData(gl.ARRAY_BUFFER,sky,gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
@@ -512,11 +582,11 @@ void main(){
   addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='INPUT'){e.preventDefault();setPause(!paused);}
     if(e.key==='ArrowLeft')tgt.az+=.08;if(e.key==='ArrowRight')tgt.az-=.08;if(e.key==='ArrowUp')tgt.el+=.05;if(e.key==='ArrowDown')tgt.el-=.05;clampT();});
 
-  const PDEF={dop:1,thick:1,spin:0,trail:7,color:0,expo:1};
+  const PDEF={dop:.8,thick:1,spin:0,trail:7,color:0,expo:1};
   const prm={...PDEF};
-  try{Object.assign(prm,JSON.parse(localStorage.getItem('bh-prm')||'{}'));}catch(e){}
+  try{Object.assign(prm,JSON.parse(localStorage.getItem('bh-prm2')||'{}'));}catch(e){}
   const CTRL=[
-    ['dop','ドップラー効果',0,1.5,.05,v=>v.toFixed(2)],
+    ['dop','ドップラー＋赤方偏移',0,1.5,.05,v=>v.toFixed(2)],
     ['thick','円盤の厚さ',0,5,.1,v=>'×'+v.toFixed(1)],
     ['spin','スピン a（近似）',0,.95,.01,v=>v.toFixed(2)],
     ['trail','残像の長さ',0,30,.5,v=>v.toFixed(1)],
@@ -524,9 +594,9 @@ void main(){
     ['expo','明るさ',.3,3,.05,v=>'×'+v.toFixed(2)]];
   const pn=$('panel');
   pn.innerHTML=CTRL.map(([k,l,mn,mx,st])=>`<div class="row"><label for="p-${k}">${l}</label><output id="o-${k}"></output><input id="p-${k}" type="range" min="${mn}" max="${mx}" step="${st}"></div>`).join('')+
-    '<p>ドップラー効果は、こちらへ向かってくる側を明るく、遠ざかる側を暗くします。スピンは円盤の内縁と回転速度だけに反映する近似で、光の曲がり方は回転しないブラックホールのままです。</p><button id="p-reset">初期値に戻す</button>';
+    '<p>ドップラー＋赤方偏移は、光が実際に出た向きから計算した明るさの差です（向かってくる側が明るく、遠ざかる側と重力の井戸の底が暗くなります）。色を上げると、温度と光の偏移に応じた黒体色になります。スピンは円盤の内縁と回転速度だけに反映する近似で、光の曲がり方は回転しないブラックホールのままです。</p><button id="p-reset">初期値に戻す</button>';
   const syncP=()=>{for(const [k,,,,,f] of CTRL){$('p-'+k).value=prm[k];$('o-'+k).textContent=f(prm[k]);}};
-  const saveP=()=>{try{localStorage.setItem('bh-prm',JSON.stringify(prm));}catch(e){}};
+  const saveP=()=>{try{localStorage.setItem('bh-prm2',JSON.stringify(prm));}catch(e){}};
   for(const [k,,,,,f] of CTRL)$('p-'+k).oninput=e=>{prm[k]=+e.target.value;$('o-'+k).textContent=f(prm[k]);saveP();};
   $('p-reset').onclick=()=>{Object.assign(prm,PDEF);syncP();saveP();};
   syncP();
@@ -548,7 +618,7 @@ void main(){
     const D=cam.D,incl=90-Math.abs(cam.el*180/Math.PI),dil=Math.sqrt(1-1/D);
     const sh=2*Math.asin(Math.min(BC/D*dil,1))*180/Math.PI;
     const ri=rIsco(prm.spin),omI=2/(Math.pow(2*ri,1.5)+prm.spin),orbits=simT*omI/(2*Math.PI);
-    $('hl').innerHTML=`<b>BLACK HOLE · PARTICLE OBSERVATION</b>\n<i>Schwarzschild metric / thin accretion disk</i>\n\n`+
+    $('hl').innerHTML=`<b>BLACK HOLE · PARTICLE OBSERVATION · VER.2</b>\n<i>Schwarzschild metric / thin accretion disk</i>\n\n`+
       `OBSERVER R   <b>${D.toFixed(2).padStart(7)}</b> r<sub>s</sub>\n`+
       `INCLINATION  <b>${incl.toFixed(1).padStart(7)}</b> °\n`+
       `AZIMUTH      <b>${(((cam.az*180/Math.PI)%360+360)%360).toFixed(1).padStart(7)}</b> °\n`+
@@ -556,7 +626,7 @@ void main(){
       `SHADOW Ø     <b>${sh.toFixed(2).padStart(7)}</b> °\n`+
       `T (COORD)    <b>${simT.toFixed(0).padStart(7)}</b> r<sub>s</sub>/c\n`+
       `INNER ORBITS <b>${orbits.toFixed(2).padStart(7)}</b>`;
-    $('hr').innerHTML=`FPS <b>${String(fps).padStart(4)}</b>\nPARTICLES <b>${fmtN(N)}</b>\nLENS IMAGES <b>3</b> <i>(direct / secondary / ring)</i>\nVERTICES <b>${fmtN(Math.round(N*3.25))}</b>\nRENDER SCALE <b>${Math.round(rScale*100)}%</b>\nOBS-SAT r <b>${satR.toFixed(1)}</b> r_s  dτ/dt <b>${Math.sqrt(1-1/satR).toFixed(3)}</b>\nPROBES <b>${probes.length}</b>\n\n`+
+    $('hr').innerHTML=`FPS <b>${String(fps).padStart(4)}</b>\nPARTICLES <b>${fmtN(N)}</b>\nLENS IMAGES <b>4</b> <i>(n=0,1,2,3)</i>\nVERTICES <b>${fmtN(Math.round(N*3.375))}</b>\nRENDER SCALE <b>${Math.round(rScale*100)}%</b>\nOBS-SAT r <b>${satR.toFixed(1)}</b> r_s  dτ/dt <b>${Math.sqrt(1-1/satR).toFixed(3)}</b>\nPROBES <b>${probes.length}</b>\n\n`+
       `<i>r_s           1.000</i>\n<i>PHOTON SPHERE 1.500 r_s</i>\n<i>b_crit        2.598 r_s</i>\n<i>DISK INNER    ${ri.toFixed(3)} r_s</i>\n<i>T_orb(INNER) ${(2*Math.PI/omI).toFixed(1)} r_s/c</i>\n<i>DOPPLER ${prm.dop.toFixed(2)}  SPIN ${prm.spin.toFixed(2)}</i>`+
       (hdrOK?'':'\n<i>HDR off</i>');
   }
@@ -591,7 +661,7 @@ void main(){
     gl.useProgram(PS.p);const su=PS.u;
     gl.uniform3fv(su.uRight,R);gl.uniform3fv(su.uUp,U);gl.uniform3fv(su.uFwd,F);
     gl.uniform1f(su.uD,D);gl.uniform1f(su.uTanHalf,tanHalf);gl.uniform1f(su.uAspect,aspect);gl.uniform1f(su.uDpr,dpr);
-    gl.uniform1f(su.uShadow,Math.asin(Math.min(BC/D*Math.sqrt(1-1/D),1)));
+    gl.uniform3fv(su.uCam,C);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,skyTex);gl.uniform1i(su.uSky,1);gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(svao);
     for(let i=0;i<2;i++){gl.uniform1f(su.uImg,i);gl.drawArrays(gl.POINTS,0,NS);}
     // disk
@@ -603,7 +673,7 @@ void main(){
     gl.uniform1f(u.uTanHalf,tanHalf);gl.uniform1f(u.uAspect,aspect);
     gl.uniform1f(u.uGain,0.011*(500000/N)*Math.sqrt(W*Ht/2.2e6));
     gl.bindVertexArray(dvao);
-    for(const i of [0,1,2]){gl.uniform1f(u.uImg,i);const sh=[0,1,3][i];gl.uniform1f(u.uMul,1<<sh);gl.drawArraysInstanced(gl.LINES,0,2,N>>sh);}
+    for(const i of [0,1,2,3]){gl.uniform1f(u.uImg,i);const sh=[0,1,3,4][i];gl.uniform1f(u.uMul,1<<sh);gl.drawArraysInstanced(gl.LINES,0,2,N>>sh);}
     // satellite + probes
     stepProbes(paused?0:dt*speed*12,paused?0:dt);
     satR=buildObjects(simT,now).r;

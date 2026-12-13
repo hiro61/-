@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>粒子ブラックホール</title>
+<title>粒子ブラックホール ver.1</title>
 <meta name="claude:search" content="数十万から百万個の極細の白い粒子でできた降着円盤が、重力レンズで上下に回り込みながらブラックホールの周りを周回するインタラクティブな3D観察ビュー。ドラッグで視点を回転し、ホイールやピンチでズームして観察できる。調整パネルでドップラー効果、円盤の厚さ、スピン、残像、色、明るさを変えられる。観察用の人工衛星が周回し、背景の銀河や星雲が重力レンズで歪んで二重に見え、音ボタンで距離に応じて低くなる重力のドローン音も鳴らせる。クリックで探査機を投げ込んだり、落下ダイブで事象の地平線近くまで降下して時間の遅れを体験できる。黒背景のモノクロで、星空とHUD風の数値表示がつく。シュワルツシルト時空の光の曲がりを計算したWebGLパーティクル表現。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
@@ -548,7 +548,7 @@ void main(){
     const D=cam.D,incl=90-Math.abs(cam.el*180/Math.PI),dil=Math.sqrt(1-1/D);
     const sh=2*Math.asin(Math.min(BC/D*dil,1))*180/Math.PI;
     const ri=rIsco(prm.spin),omI=2/(Math.pow(2*ri,1.5)+prm.spin),orbits=simT*omI/(2*Math.PI);
-    $('hl').innerHTML=`<b>BLACK HOLE · PARTICLE OBSERVATION</b>\n<i>Schwarzschild metric / thin accretion disk</i>\n\n`+
+    $('hl').innerHTML=`<b>BLACK HOLE · PARTICLE OBSERVATION · VER.1</b>\n<i>Schwarzschild metric / thin accretion disk</i>\n\n`+
       `OBSERVER R   <b>${D.toFixed(2).padStart(7)}</b> r<sub>s</sub>\n`+
       `INCLINATION  <b>${incl.toFixed(1).padStart(7)}</b> °\n`+
       `AZIMUTH      <b>${(((cam.az*180/Math.PI)%360+360)%360).toFixed(1).padStart(7)}</b> °\n`+
