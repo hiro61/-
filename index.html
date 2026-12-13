@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>粒子ブラックホール</title>
+<meta name="claude:search" content="数十万から百万個の極細の白い粒子でできた降着円盤が、重力レンズで上下に回り込みながらブラックホールの周りを周回するインタラクティブな3D観察ビュー。ドラッグで視点を回転し、ホイールやピンチでズームして観察できる。調整パネルでドップラー効果、円盤の厚さ、スピン、残像、色、明るさを変えられる。観察用の人工衛星が周回し、クリックで探査機を投げ込んだり、落下ダイブで事象の地平線近くまで降下して時間の遅れを体験できる。黒背景のモノクロで、星空とHUD風の数値表示がつく。シュワルツシルト時空の光の曲がりを計算したWebGLパーティクル表現。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#000;color:#d9dbe0;overflow:hidden}
+body{font:13px/1.45 "IBM Plex Mono","Noto Sans JP",ui-monospace,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.hud{position:fixed;pointer-events:none;color:rgba(225,228,235,.78);font-variant-numeric:tabular-nums;white-space:pre;text-shadow:0 0 6px #000}
+#hl{top:max(16px,env(safe-area-inset-top,0px));left:16px}
+#hr{top:max(16px,env(safe-area-inset-top,0px));right:16px;text-align:right}
+.hud b{font-weight:500;color:#fff}
+.hud i{font-style:normal;color:rgba(200,205,215,.5)}
+#hint{position:fixed;left:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));color:rgba(210,214,222,.55);font-family:"Noto Sans JP",sans-serif;pointer-events:none}
+#ui{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;max-width:calc(100% - 32px);font-family:"Noto Sans JP",sans-serif}
+#ui button,#ui label{min-height:40px;padding:0 14px;border:1px solid rgba(255,255,255,.22);background:rgba(0,0,0,.55);color:#e6e8ec;font:inherit;font-size:13px;border-radius:2px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;backdrop-filter:blur(4px)}
+#ui button:hover{border-color:rgba(255,255,255,.5)}
+#ui button:focus-visible,#ui input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#ui button[aria-pressed=true]{background:#e9ebef;color:#000;border-color:#e9ebef}
+.seg{display:flex}
+.seg button{border-radius:0!important;margin-left:-1px}
+#ui input[type=range]{width:110px;accent-color:#e9ebef}
+#panel{position:fixed;right:16px;bottom:calc(max(16px,env(safe-area-inset-bottom,0px)) + 56px);width:300px;max-width:calc(100% - 32px);max-height:calc(100% - 140px);overflow:auto;padding:14px 16px 10px;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(6px);font-family:"Noto Sans JP",sans-serif}
+#panel[hidden]{display:none}
+#panel .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-bottom:10px}
+#panel label{font-size:13px;color:#e6e8ec}
+#panel output{font:13px "IBM Plex Mono",monospace;color:rgba(230,232,238,.75);text-align:right}
+#panel input{grid-column:1/-1;width:100%;accent-color:#e9ebef;height:28px}
+#panel input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#panel p{margin:4px 0 10px;font-size:13px;color:rgba(210,214,222,.6);line-height:1.5}
+#panel button{min-height:40px;width:100%;border:1px solid rgba(255,255,255,.22);background:transparent;color:#e6e8ec;font:inherit;font-size:13px;cursor:pointer}
+#dive{position:fixed;left:50%;top:max(12px,4%);transform:translateX(-50%);text-align:center;pointer-events:none;font-family:"Noto Sans JP",sans-serif;color:#f1f2f5;text-shadow:0 0 10px #000;width:min(92vw,640px)}
+#dive[hidden]{display:none}
+#dive .big{font:500 clamp(20px,3vw,32px)/1.2 "Noto Sans JP",sans-serif;margin:4px 0;font-variant-numeric:tabular-nums}
+#dive .sub{font-size:14px;color:rgba(225,228,235,.75)}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:rgba(230,232,238,.7);font-family:"Noto Sans JP",sans-serif;pointer-events:none}
+.off .hud,.off #hint{display:none}
+@media(max-width:640px){#hl,#hr{font-size:11px}#hr{display:none}.off #hr{display:none}#hint{display:none}#ui{left:16px;right:16px;justify-content:center}#ui input[type=range]{width:80px}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="粒子で描いたブラックホールと降着円盤"></canvas>
+<div id="load">重力レンズの光路を計算しています…</div>
+<div class="hud" id="hl"></div>
+<div class="hud" id="hr"></div>
+<div id="hint">ドラッグで回転 ／ ホイール・ピンチでズーム ／ クリックで探査機を投下 ／ Spaceで一時停止</div>
+<div id="ui">
+  <div class="seg" role="group" aria-label="粒子数">
+    <button id="n2" data-n="200000">20万</button><button id="n5" data-n="500000">50万</button><button id="n10" data-n="1000000">100万</button>
+  </div>
+  <label for="spd">速度 <input id="spd" type="range" min="0" max="3" step="0.05" value="1"></label>
+  <button id="pause" aria-pressed="false">一時停止</button>
+  <button id="dv" aria-pressed="false">落下ダイブ</button>
+  <button id="pnl" aria-pressed="false" aria-controls="panel">調整</button>
+  <button id="hudt" aria-pressed="true">HUD</button>
+  <button id="reset">視点リセット</button>
+</div>
+<div id="panel" hidden></div>
+<div id="dive" hidden><div class="sub" id="dv1"></div><div class="big" id="dv2"></div><div class="sub" id="dv3"></div></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const BC=Math.sqrt(27)/2;            // critical impact parameter (rs=1)
+const LK=160, LM=512, RMIN=2, RMAX=90, PSIMAX=10;
+
+/* ---------- Schwarzschild light-bending table: b(r, psi) ---------- */
+function buildLens(){
+  const rk=new Float64Array(LK), uk=new Float64Array(LK);
+  for(let k=0;k<LK;k++){rk[k]=RMIN*Math.pow(RMAX/RMIN,k/(LK-1));uk[k]=1/rk[k];}
+  const bs=[];
+  for(let i=0;i<300;i++)bs.push(1e-3+(BC*0.99-1e-3)*i/299);
+  for(let i=0;i<150;i++)bs.push(BC*(1-Math.pow(10,-2-4*i/149)));
+  for(let i=0;i<600;i++)bs.push(BC+Math.pow(10,-7+7*i/599));
+  for(let i=1;i<500;i++)bs.push(BC+1+(RMAX*1.08-BC-1)*Math.pow(i/499,1.6));
+  bs.sort((a,b)=>a-b);
+  const NB=bs.length,P1=new Float32Array(NB*LK).fill(NaN),P2=new Float32Array(NB*LK).fill(NaN);
+  const f=u=>-u+1.5*u*u;
+  for(let n=0;n<NB;n++){
+    const b=bs[n];let u=0,w=1/b,phi=0,inward=true,i=LK-1,j=0;
+    while(phi<PSIMAX+0.6){
+      const h=Math.min(0.01,0.003/Math.max(Math.abs(w),1e-9));
+      const k1u=w,k1w=f(u),k2u=w+.5*h*k1w,k2w=f(u+.5*h*k1u),k3u=w+.5*h*k2w,k3w=f(u+.5*h*k2u),k4u=w+h*k3w,k4w=f(u+h*k3u);
+      const un=u+h/6*(k1u+2*k2u+2*k3u+k4u),wn=w+h/6*(k1w+2*k2w+2*k3w+k4w);
+      if(inward){
+        while(i>=0&&un>=uk[i]){P1[n*LK+i]=phi+h*(uk[i]-u)/(un-u);i--;}
+        if(wn<=0){inward=false;j=i+1;}
+      }else{
+        while(j<LK&&un<=uk[j]){P2[n*LK+j]=phi+h*(u-uk[j])/(u-un);j++;}
+        if(un<=0)break;
+      }
+      u=un;w=wn;phi+=h;
+      if(u>1)break;
+    }
+  }
+  const tab=new Float32Array(LK*LM);
+  for(let k=0;k<LK;k++){
+    const ps=[],bb=[];
+    for(let n=0;n<NB;n++){const p=P1[n*LK+k];if(p===p){ps.push(p);bb.push(bs[n]);}}
+    for(let n=NB-1;n>=0;n--){const p=P2[n*LK+k];if(p===p){ps.push(p);bb.push(bs[n]);}}
+    for(let q=1;q<ps.length;q++)if(ps[q]<ps[q-1])ps[q]=ps[q-1];
+    let q=0;const L=ps.length;
+    for(let m=0;m<LM;m++){
+      const psi=PSIMAX*m/(LM-1);let b;
+      while(q<L-2&&ps[q+1]<psi)q++;
+      if(psi<=ps[0])b=bb[0];
+      else if(psi>=ps[L-1])b=bb[L-1];
+      else{const t=(psi-ps[q])/Math.max(ps[q+1]-ps[q],1e-9);b=bb[q]+Math.min(Math.max(t,0),1)*(bb[q+1]-bb[q]);}
+      tab[k*LM+m]=b;
+    }
+  }
+  return tab;
+}
+
+function gauss(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*v);}
+function genDisk(N){
+  const a=new Float32Array(N*4);
+  for(let i=0;i<N;i++){
+    let r;
+    if(Math.random()<0.9){
+      for(;;){r=2.9+15*Math.pow(Math.random(),1.7);
+        const s=Math.sin(r*2.1+Math.sin(r*0.63)*2.4);
+        const m=0.2+0.8*s*s*(0.6+0.4*Math.sin(r*7.3));
+        if(Math.random()<m)break;}
+    }else r=6+26*Math.pow(Math.random(),0.8);
+    const haze=Math.random()<0.06;
+    a[i*4]=r;a[i*4+1]=Math.random()*6.2831853;
+    a[i*4+2]=gauss()*(haze?0.025*r:0.007*r+0.012);
+    a[i*4+3]=haze?Math.random()*0.3:Math.random();
+  }
+  return a;
+}
+function genStars(N){
+  const a=new Float32Array(N*4);
+  for(let i=0;i<N;i++){
+    const z=Math.random()*2-1,t=Math.random()*6.2831853,s=Math.sqrt(1-z*z);
+    a[i*4]=s*Math.cos(t);a[i*4+1]=z;a[i*4+2]=s*Math.sin(t);
+    a[i*4+3]=0.08+Math.pow(Math.random(),7)*1.6;
+  }
+  return a;
+}
+
+function main(){
+  const cv=$('c');
+  const gl=cv.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance'});
+  if(!gl){$('load').textContent='このブラウザはWebGL2に対応していません。PCのChrome / Edge / Safari最新版でお試しください。';return;}
+  const hdrOK=!!gl.getExtension('EXT_color_buffer_float');
+  const lin32=!!gl.getExtension('OES_texture_float_linear');
+
+  function sh(t,src){const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
+  function prog(vs,fs){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+    const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name]=gl.getUniformLocation(p,a.name);}return{p,u};}
+
+  const H='#version 300 es\nprecision highp float;\n';
+  const diskVS=H+`
+layout(location=0) in float aEnd;
+layout(location=1) in vec4 aP;
+uniform sampler2D uLens;
+uniform vec3 uCam,uRight,uUp,uFwd;
+uniform float uD,uTime,uTrail,uImg,uTanHalf,uAspect,uGain,uDop,uThick,uSpin,uRin,uColor,uMul;
+out float vI;
+out vec3 vC;
+const float PSIMAX=${PSIMAX.toFixed(1)},RMIN=${RMIN.toFixed(1)},RMAX=${RMAX.toFixed(1)},LM=${LM}.0,LK=${LK}.0;
+float lensB(float r,float psi){
+  float kr=log(r/RMIN)/log(RMAX/RMIN);
+  vec2 uv=vec2((clamp(psi,0.,PSIMAX)/PSIMAX*(LM-1.)+.5)/LM,(clamp(kr,0.,1.)*(LK-1.)+.5)/LK);
+  return texture(uLens,uv).r;
+}
+void main(){
+  float r0=aP.x-2.9+uRin,s=aP.w;
+  float om=2./(pow(2.*r0,1.5)+uSpin);
+  float a=aP.y+om*(uTime-aEnd*uTrail*(uImg<.5?1.:.1));
+  float m=2.+floor(fract(s*7.13)*4.);
+  float rr=r0*(1.+.035*sin(a*m+s*40.));
+  vec3 P=vec3(rr*cos(a),uThick*aP.z*(1.+.3*sin(a*3.+s*17.)),rr*sin(a));
+  float r=length(P);
+  vec3 Ph=P/r,nc=uCam/uD;
+  float c=clamp(dot(Ph,nc),-1.,1.);
+  float psi=acos(c);
+  vec3 e=Ph-c*nc;float el=length(e);
+  e=el>1e-5?e/el:uRight;
+  float base=uImg<.5?psi:(uImg<1.5?6.2831853-psi:6.2831853+psi);
+  vec3 dir=(uImg>.5&&uImg<1.5)?-e:e;
+  float b=lensB(r,base);
+  b=lensB(r,base+asin(min(b/uD,1.)));
+  b=lensB(r,base+asin(min(b/uD,1.)));
+  float th=asin(clamp(b/uD*sqrt(1.-1./uD),0.,.999));
+  vec2 sc=vec2(dot(dir,uRight),dot(dir,uUp))*tan(th);
+  vec3 v=P-uCam;float vz=dot(v,uFwd);
+  vec2 sl=vec2(dot(v,uRight),dot(v,uUp))/max(vz,1e-3);
+  float bl=uImg<.5?smoothstep(.45*uD,.75*uD,r)*smoothstep(.0,.3*uD,dot(P,nc)):0.;
+  vec2 sp=mix(sc,sl,bl);
+  float vis=1.;
+  if(bl>0.&&vz<.05)vis=0.;
+  if(uImg>.5)vis*=1.-smoothstep(.35*uD,.6*uD,r);
+  gl_Position=vis>0.?vec4(sp.x/(uTanHalf*uAspect),sp.y/uTanHalf,0.,1.):vec4(2.,2.,2.,1.);
+  float g=sqrt(max(1.-1./r,0.));
+  float k=uImg<.5?1.:(uImg<1.5?.6:.45);
+  float be=min(sqrt(.5/max(r-1.,.6)),.7);
+  vec3 tv=vec3(-sin(a),0.,cos(a));
+  float ca=dot(tv,normalize(uCam-P));
+  float dl=1./(inversesqrt(1.-be*be)*(1.-be*ca));
+  float dop=pow(dl,3.*uDop);
+  vI=uGain*uMul*pow(3./r0,1.35)*g*k*(.25+.75*fract(s*91.7))*vis*(1.-.75*aEnd)*dop;
+  float t=clamp(dl*mix(1.,g,.5)-.55,0.,1.);
+  vec3 hue=t<.5?mix(vec3(1.,.42,.12),vec3(1.,.82,.6),t*2.):mix(vec3(1.,.82,.6),vec3(.72,.84,1.),t*2.-1.);
+  vC=mix(vec3(.96,.975,1.),hue,uColor);
+}`;
+  const diskFS=H+`in float vI;in vec3 vC;out vec4 o;void main(){o=vec4(vI*vC,1.);}`;
+
+  const starVS=H+`
+layout(location=0) in vec4 aS;
+uniform vec3 uRight,uUp,uFwd;
+uniform float uD,uTanHalf,uAspect,uDpr,uImg,uShadow;
+out float vI;
+void main(){
+  vec3 s=aS.xyz;
+  float beta=acos(clamp(dot(s,uFwd),-1.,1.));
+  vec2 p=vec2(dot(s,uRight),dot(s,uUp));float pl=length(p);vec2 e=pl>1e-6?p/pl:vec2(1.,0.);
+  float tE2=2./uD,sq=sqrt(beta*beta+4.*tE2),th;
+  float u=beta/sqrt(tE2);float A=(u*u+2.)/max(u*sqrt(u*u+4.),1e-4);float mg;
+  if(uImg<.5){th=(beta+sq)*.5;mg=(A+1.)*.5;}else{th=(sq-beta)*.5;e=-e;mg=(A-1.)*.5;}
+  mg=min(mg,5.);
+  bool vis=th<1.45&&th>uShadow*1.04&&mg>.02;
+  vec2 sc=e*tan(min(th,1.45));
+  gl_Position=vis?vec4(sc.x/(uTanHalf*uAspect),sc.y/uTanHalf,0.,1.):vec4(2.,2.,2.,1.);
+  vI=aS.w*mg;
+  gl_PointSize=uDpr*(1.2+1.4*min(aS.w*mg,1.6));
+}`;
+  const starFS=H+`in float vI;out vec4 o;void main(){float d=length(gl_PointCoord-.5)*2.;o=vec4(vI*vec3(.92,.95,1.)*(1.-smoothstep(.2,1.,d)),1.);}`;
+
+  const objVS=H+`
+layout(location=0) in vec4 aW;
+uniform sampler2D uLens;
+uniform vec3 uCam,uRight,uUp,uFwd;
+uniform float uD,uImg,uTanHalf,uAspect,uGain;
+out float vI;out vec3 vC;
+const float PSIMAX=${PSIMAX.toFixed(1)},RMIN=${RMIN.toFixed(1)},RMAX=${RMAX.toFixed(1)},LM=${LM}.0,LK=${LK}.0;
+float lensB(float r,float psi){
+  float kr=log(r/RMIN)/log(RMAX/RMIN);
+  vec2 uv=vec2((clamp(psi,0.,PSIMAX)/PSIMAX*(LM-1.)+.5)/LM,(clamp(kr,0.,1.)*(LK-1.)+.5)/LK);
+  return texture(uLens,uv).r;
+}
+void main(){
+  vec3 P=aW.xyz;float r=max(length(P),1.001);
+  vec3 Ph=P/r,nc=uCam/uD;
+  float c=clamp(dot(Ph,nc),-1.,1.),psi=acos(c);
+  vec3 e=Ph-c*nc;float el=length(e);e=el>1e-5?e/el:uRight;
+  float base=uImg<.5?psi:(uImg<1.5?6.2831853-psi:6.2831853+psi);
+  vec3 dir=(uImg>.5&&uImg<1.5)?-e:e;
+  float b=lensB(r,base);
+  b=lensB(r,base+asin(min(b/uD,1.)));
+  b=lensB(r,base+asin(min(b/uD,1.)));
+  float th=asin(clamp(b/uD*sqrt(1.-1./uD),0.,.999));
+  vec2 sc=vec2(dot(dir,uRight),dot(dir,uUp))*tan(th);
+  vec3 v=P-uCam;float vz=dot(v,uFwd);
+  vec2 sl=vec2(dot(v,uRight),dot(v,uUp))/max(vz,1e-3);
+  float bl=uImg<.5?smoothstep(.45*uD,.75*uD,r)*smoothstep(.0,.3*uD,dot(P,nc)):0.;
+  vec2 sp=mix(sc,sl,bl);
+  float vis=1.;
+  if(bl>0.&&vz<.05)vis=0.;
+  if(uImg>.5)vis*=1.-smoothstep(.35*uD,.6*uD,r);
+  gl_Position=vis>0.?vec4(sp.x/(uTanHalf*uAspect),sp.y/uTanHalf,0.,1.):vec4(2.,2.,2.,1.);
+  float g=sqrt(max(1.-1./r,0.));
+  float k=uImg<.5?1.:(uImg<1.5?.5:.35);
+  vI=abs(aW.w)*uGain*g*k*vis;
+  vC=aW.w<0.?mix(vec3(1.,.3,.1),vec3(.95,.97,1.),g*g):vec3(.82,.93,1.);
+}`;
+  const objFS=H+`in float vI;in vec3 vC;out vec4 o;void main(){o=vec4(vI*vC,1.);}`;
+  const fsVS=H+`out vec2 vUv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);vUv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
+  const downFS=H+`in vec2 vUv;uniform sampler2D uT;uniform vec2 uPx;out vec4 o;void main(){
+    vec3 c=texture(uT,vUv+uPx*vec2(-1,-1)).rgb+texture(uT,vUv+uPx*vec2(1,-1)).rgb+texture(uT,vUv+uPx*vec2(-1,1)).rgb+texture(uT,vUv+uPx*vec2(1,1)).rgb;o=vec4(c*.25,1.);}`;
+  const blurFS=H+`in vec2 vUv;uniform sampler2D uT;uniform vec2 uDir;out vec4 o;void main(){
+    vec3 c=texture(uT,vUv).rgb*.227;
+    c+=(texture(uT,vUv+uDir*1.385).rgb+texture(uT,vUv-uDir*1.385).rgb)*.316;
+    c+=(texture(uT,vUv+uDir*3.231).rgb+texture(uT,vUv-uDir*3.231).rgb)*.070;o=vec4(c,1.);}`;
+  const compFS=H+`in vec2 vUv;uniform sampler2D uH,uB;uniform float uExpo,uT;out vec4 o;void main(){
+    vec3 c=texture(uH,vUv).rgb+texture(uB,vUv).rgb*.5;
+    c=1.-exp(-c*uExpo);
+    float n=fract(sin(dot(gl_FragCoord.xy+uT,vec2(12.9898,78.233)))*43758.5453);
+    vec2 q=vUv-.5;c*=1.-.35*dot(q,q);
+    o=vec4(pow(max(c,0.),vec3(.95))+(n-.5)*.012,1.);}`;
+
+  const PO=prog(objVS,objFS),PD=prog(diskVS,diskFS),PS=prog(starVS,starFS),PDn=prog(fsVS,downFS),PB=prog(fsVS,blurFS),PC=prog(fsVS,compFS);
+
+  const lensTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,lensTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,lin32?gl.R32F:gl.R16F,LM,LK,0,gl.RED,gl.FLOAT,buildLens());
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+
+  const seg=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,seg);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,1]),gl.STATIC_DRAW);
+  const pbuf=gl.createBuffer();
+  const dvao=gl.createVertexArray();gl.bindVertexArray(dvao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,seg);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,1,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(1,1);
+  const NS=9000,sbuf=gl.createBuffer();
+  const svao=gl.createVertexArray();gl.bindVertexArray(svao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,sbuf);gl.bufferData(gl.ARRAY_BUFFER,genStars(NS),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+  const evao=gl.createVertexArray();
+  gl.bindVertexArray(null);
+
+  const obuf=gl.createBuffer(),ovao=gl.createVertexArray();gl.bindVertexArray(ovao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,obuf);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+  gl.bindVertexArray(null);
+  const OMAX=60000,ov=new Float32Array(OMAX*4);let on=0;
+  const pushV=(x,y,z,w)=>{if(on<OMAX){ov[on*4]=x;ov[on*4+1]=y;ov[on*4+2]=z;ov[on*4+3]=w;on++;}};
+  // satellite wireframe in local coords (x: panels, y: up, z: dish -> black hole)
+  const satL=[];
+  {const S=1.15,seg=(a,b,w=1)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),n=Math.max(1,Math.ceil(L/0.035));
+      for(let i=0;i<n;i++){const t0=i/n,t1=(i+1)/n;satL.push([a.map((v,k)=>(v+(b[k]-v)*t0)*S),a.map((v,k)=>(v+(b[k]-v)*t1)*S),w]);}};
+    const bx=.12,by=.12,bz=.18,V=[];for(const x of[-bx,bx])for(const y of[-by,by])for(const z of[-bz,bz])V.push([x,y,z]);
+    for(let i=0;i<8;i++)for(let j=i+1;j<8;j++){let d=0;for(let k=0;k<3;k++)if(V[i][k]!==V[j][k])d++;if(d===1)seg(V[i],V[j],1.3);}
+    for(const sg of[-1,1]){const x0=.18*sg,x1=.98*sg,zw=.13;
+      seg([bx*sg,0,0],[x0,0,0],1);
+      seg([x0,0,-zw],[x1,0,-zw],.8);seg([x0,0,zw],[x1,0,zw],.8);
+      for(let i=0;i<=6;i++){const x=x0+(x1-x0)*i/6;seg([x,0,-zw],[x,0,zw],.6);}
+      seg([x0,0,0],[x1,0,0],.35);}
+    const R0=.17,zc=.34;
+    for(let i=0;i<40;i++){const a0=i/40*6.2832,a1=(i+1)/40*6.2832;seg([R0*Math.cos(a0),R0*Math.sin(a0),zc],[R0*Math.cos(a1),R0*Math.sin(a1),zc],1);
+      if(i%10===0){seg([R0*Math.cos(a0),R0*Math.sin(a0),zc],[0,0,bz],.5);seg([R0*Math.cos(a0),R0*Math.sin(a0),zc],[0,0,.5],.5);}}
+    seg([0,by,0],[0,.42,0],.7);}
+  const sat={r:11,inc:.42,ph:0};
+  function satPos(t){const a=sat.ph+t*Math.sqrt(.5/sat.r**3),ci=Math.cos(sat.inc),si=Math.sin(sat.inc);
+    const x=sat.r*Math.cos(a),z=sat.r*Math.sin(a);return[x,-z*si,z*ci];}
+  function buildObjects(t,now){
+    on=0;
+    const P=satPos(t),r=Math.hypot(...P);
+    const zA=[-P[0]/r,-P[1]/r,-P[2]/r];
+    const ny=[0,Math.cos(sat.inc),Math.sin(sat.inc)];
+    let xA=[ny[1]*zA[2]-ny[2]*zA[1],ny[2]*zA[0]-ny[0]*zA[2],ny[0]*zA[1]-ny[1]*zA[0]];const xl=Math.hypot(...xA);xA=xA.map(v=>v/xl);
+    const yA=[zA[1]*xA[2]-zA[2]*xA[1],zA[2]*xA[0]-zA[0]*xA[2],zA[0]*xA[1]-zA[1]*xA[0]];
+    const T=q=>[P[0]+xA[0]*q[0]+yA[0]*q[1]+zA[0]*q[2],P[1]+xA[1]*q[0]+yA[1]*q[1]+zA[1]*q[2],P[2]+xA[2]*q[0]+yA[2]*q[1]+zA[2]*q[2]];
+    for(const [a,b,w] of satL){const A=T(a),B=T(b);pushV(A[0],A[1],A[2],w);pushV(B[0],B[1],B[2],w);}
+    const bk=Math.pow(Math.max(0,Math.sin(now*.004)),12)*8,tip=T([0,.48,0]);
+    if(bk>.05){const d=.05;for(const ax of[[d,0,0],[0,d,0],[0,0,d]]){pushV(tip[0]-ax[0],tip[1]-ax[1],tip[2]-ax[2],bk);pushV(tip[0]+ax[0],tip[1]+ax[1],tip[2]+ax[2],bk);}}
+    for(const pr of probes){
+      const tr=pr.trail;
+      for(let i=1;i<tr.length;i++){const a=tr[i-1],b=tr[i],w=-0.5*pr.life*(i/tr.length);pushV(a[0],a[1],a[2],w);pushV(b[0],b[1],b[2],w);}
+      const p=pr.p,v=pr.v,vl=Math.hypot(...v)||1,rr=Math.hypot(...p),L=.12*(1+6/(rr*rr));
+      for(let i=0;i<6;i++){const t0=i/6*L,t1=(i+1)/6*L;pushV(p[0]-v[0]/vl*t0,p[1]-v[1]/vl*t0,p[2]-v[2]/vl*t0,-2.2*pr.life);pushV(p[0]-v[0]/vl*t1,p[1]-v[1]/vl*t1,p[2]-v[2]/vl*t1,-2.2*pr.life);}
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,obuf);gl.bufferData(gl.ARRAY_BUFFER,ov.subarray(0,on*4),gl.DYNAMIC_DRAW);
+    return{P,r};
+  }
+  const probes=[];
+  function spawnProbe(P){
+    const r=Math.hypot(...P),th=Math.hypot(P[0],P[2])||1;
+    const vc=Math.sqrt(.5*r)/(r-1)*.55;
+    probes.push({p:P.slice(),v:[-P[2]/th*vc,0,P[0]/th*vc],trail:[P.slice()],acc:0,life:1,age:0});
+    if(probes.length>10)probes.shift();
+  }
+  function stepProbes(dts,dtr){
+    for(const pr of probes){
+      pr.age+=dtr;
+      let r=Math.hypot(...pr.p);
+      const dtau=dts*Math.max(1-1/r,0),n=Math.min(40,Math.ceil(dtau/0.02));
+      for(let k=0;k<n;k++){r=Math.hypot(...pr.p);if(r<1.002)break;
+        const h=dtau/n,a=-.5/((r-1)*(r-1))/r;
+        for(let j=0;j<3;j++){pr.v[j]+=a*pr.p[j]*h;}
+        const vl=Math.hypot(...pr.v);if(vl>.98)for(let j=0;j<3;j++)pr.v[j]*=.98/vl;
+        for(let j=0;j<3;j++)pr.p[j]+=pr.v[j]*h;}
+      pr.acc+=dts;if(pr.acc>.6){pr.acc=0;pr.trail.push(pr.p.slice());if(pr.trail.length>70)pr.trail.shift();}
+      r=Math.hypot(...pr.p);
+      if(r<1.6)pr.life=Math.max(0,pr.life-dtr*.08);
+      if(pr.age>90)pr.life=Math.max(0,pr.life-dtr*.3);
+    }
+    for(let i=probes.length-1;i>=0;i--)if(probes[i].life<=0)probes.splice(i,1);
+  }
+
+  let N=0;
+  function setCount(n){
+    N=n;gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.bufferData(gl.ARRAY_BUFFER,genDisk(N),gl.STATIC_DRAW);
+    for(const b of document.querySelectorAll('.seg button'))b.setAttribute('aria-pressed',String(+b.dataset.n===N));
+  }
+
+  /* ---------- framebuffers ---------- */
+  const fmt=hdrOK?[gl.RGBA16F,gl.HALF_FLOAT]:[gl.RGBA8,gl.UNSIGNED_BYTE];
+  function mkTarget(w,h){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,fmt[0],w,h,0,gl.RGBA,fmt[1],null);
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+    const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+    return{t,f,w,h};}
+  function freeTarget(x){if(x){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f);}}
+  let W=0,Ht=0,dpr=1,T0,T1,T2,rScale=1;
+  function resize(){
+    const cw=cv.clientWidth||innerWidth,ch=cv.clientHeight||innerHeight;
+    dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(4.2e6/(cw*ch)))*rScale;
+    const w=Math.max(1,Math.round(cw*dpr)),h=Math.max(1,Math.round(ch*dpr));
+    if(w===W&&h===Ht)return;
+    W=w;Ht=h;cv.width=w;cv.height=h;
+    [T0,T1,T2].forEach(freeTarget);
+    T0=mkTarget(w,h);const qw=Math.max(1,w>>2),qh=Math.max(1,h>>2);T1=mkTarget(qw,qh);T2=mkTarget(qw,qh);
+  }
+
+  /* ---------- camera ---------- */
+  const DEF={az:0.35,el:0.07,D:29};
+  const cam={...DEF},tgt={...DEF};
+  let dive=null,view=null,down=null;
+  const clampT=()=>{tgt.el=Math.max(-1.45,Math.min(1.45,tgt.el));if(!dive)tgt.D=Math.max(6.5,Math.min(140,tgt.D));};
+  const ptrs=new Map();let pinch0=0,D0=0;
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    down=ptrs.size===1?{x:e.clientX,y:e.clientY,t:performance.now()}:null;
+    if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0=Math.hypot(a.x-b.x,a.y-b.y);D0=tgt.D;}});
+  cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;
+    if(ptrs.size===1){tgt.az-=(e.clientX-p.x)*0.005;tgt.el+=(e.clientY-p.y)*0.005;}
+    p.x=e.clientX;p.y=e.clientY;
+    if(ptrs.size===2){const [a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);if(pinch0>0)tgt.D=D0*pinch0/d;}
+    clampT();});
+  const up=e=>{const single=ptrs.size===1;ptrs.delete(e.pointerId);pinch0=0;
+    if(single&&down&&e.type==='pointerup'&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<6&&performance.now()-down.t<400)spawnAt(e.clientX,e.clientY);down=null;};
+  function spawnAt(x,y){if(!view)return;const {C,F,R,U,tanHalf,aspect}=view;
+    const nx=(x/cv.clientWidth)*2-1,ny=1-(y/cv.clientHeight)*2;
+    let d=[0,1,2].map(k=>F[k]+R[k]*nx*tanHalf*aspect+U[k]*ny*tanHalf);const dl=Math.hypot(...d);d=d.map(v=>v/dl);
+    let P=null;
+    if(Math.abs(d[1])>1e-3){const t=-C[1]/d[1];if(t>0)P=C.map((c,k)=>c+d[k]*t);}
+    if(!P||Math.hypot(...P)>26){const t=Math.max(0,-(C[0]*d[0]+C[1]*d[1]+C[2]*d[2]));P=C.map((c,k)=>c+d[k]*t);}
+    const r=Math.hypot(...P)||1,rc=Math.min(24,Math.max(4.5,r));
+    spawnProbe(P.map(v=>v*rc/r));}
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  cv.addEventListener('wheel',e=>{e.preventDefault();if(dive)return;tgt.D*=Math.exp(e.deltaY*(e.deltaMode?0.05:0.0012));clampT();},{passive:false});
+  $('reset').onclick=()=>{if(dive)endDive();Object.assign(tgt,DEF);};
+  const DMIN=3;
+  function endDive(){dive=null;Object.assign(tgt,DEF);$('dv').textContent='落下ダイブ';$('dv').setAttribute('aria-pressed','false');$('dive').hidden=true;}
+  $('dv').onclick=()=>{if(dive){endDive();return;}
+    dive={t:0,D0:cam.D,end:false};tgt.el=0.2;$('dv').textContent='ダイブ終了';$('dv').setAttribute('aria-pressed','true');$('dive').hidden=false;};
+  const fmtDur=sec=>{const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s2=Math.round(sec%60);return (h?h+'時間':'')+(m?m+'分':'')+(s2&&!h?s2+'秒':'');};
+
+  /* ---------- UI ---------- */
+  let paused=matchMedia('(prefers-reduced-motion: reduce)').matches,speed=1,hudOn=true;
+  const setPause=v=>{paused=v;$('pause').setAttribute('aria-pressed',String(v));$('pause').textContent=v?'再生':'一時停止';};
+  setPause(paused);
+  $('pause').onclick=()=>setPause(!paused);
+  $('spd').oninput=e=>{speed=+e.target.value;};
+  $('hudt').onclick=()=>{hudOn=!hudOn;document.body.classList.toggle('off',!hudOn);$('hudt').setAttribute('aria-pressed',String(hudOn));};
+  for(const b of document.querySelectorAll('.seg button'))b.onclick=()=>{setCount(+b.dataset.n);autoQ=false;};
+  addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='INPUT'){e.preventDefault();setPause(!paused);}
+    if(e.key==='ArrowLeft')tgt.az+=.08;if(e.key==='ArrowRight')tgt.az-=.08;if(e.key==='ArrowUp')tgt.el+=.05;if(e.key==='ArrowDown')tgt.el-=.05;clampT();});
+
+  const PDEF={dop:1,thick:1,spin:0,trail:7,color:0,expo:1};
+  const prm={...PDEF};
+  try{Object.assign(prm,JSON.parse(localStorage.getItem('bh-prm')||'{}'));}catch(e){}
+  const CTRL=[
+    ['dop','ドップラー効果',0,1.5,.05,v=>v.toFixed(2)],
+    ['thick','円盤の厚さ',0,5,.1,v=>'×'+v.toFixed(1)],
+    ['spin','スピン a（近似）',0,.95,.01,v=>v.toFixed(2)],
+    ['trail','残像の長さ',0,30,.5,v=>v.toFixed(1)],
+    ['color','色（モノクロ↔温度色）',0,1,.05,v=>v.toFixed(2)],
+    ['expo','明るさ',.3,3,.05,v=>'×'+v.toFixed(2)]];
+  const pn=$('panel');
+  pn.innerHTML=CTRL.map(([k,l,mn,mx,st])=>`<div class="row"><label for="p-${k}">${l}</label><output id="o-${k}"></output><input id="p-${k}" type="range" min="${mn}" max="${mx}" step="${st}"></div>`).join('')+
+    '<p>ドップラー効果は、こちらへ向かってくる側を明るく、遠ざかる側を暗くします。スピンは円盤の内縁と回転速度だけに反映する近似で、光の曲がり方は回転しないブラックホールのままです。</p><button id="p-reset">初期値に戻す</button>';
+  const syncP=()=>{for(const [k,,,,,f] of CTRL){$('p-'+k).value=prm[k];$('o-'+k).textContent=f(prm[k]);}};
+  const saveP=()=>{try{localStorage.setItem('bh-prm',JSON.stringify(prm));}catch(e){}};
+  for(const [k,,,,,f] of CTRL)$('p-'+k).oninput=e=>{prm[k]=+e.target.value;$('o-'+k).textContent=f(prm[k]);saveP();};
+  $('p-reset').onclick=()=>{Object.assign(prm,PDEF);syncP();saveP();};
+  syncP();
+  $('pnl').onclick=()=>{pn.hidden=!pn.hidden;$('pnl').setAttribute('aria-pressed',String(!pn.hidden));};
+  function rIsco(a){const z1=1+Math.cbrt(1-a*a)*(Math.cbrt(1+a)+Math.cbrt(1-a)),z2=Math.sqrt(3*a*a+z1*z1);
+    return Math.max(2,(3+z2-Math.sqrt((3-z1)*(3+z1+2*z2)))/2);}
+  setCount(matchMedia('(pointer: coarse)').matches?200000:500000);
+  let autoQ=true;
+
+  /* ---------- loop ---------- */
+  let fastN=0,satR=11,last=performance.now(),simT=0,fps=0,fc=0,ft=last,hudT=0,slowSince=0,start=last;
+  const fmtN=n=>n.toLocaleString('en-US');
+  function hud(){
+    if(dive){const dl=Math.sqrt(1-1/cam.D);
+      $('dv1').textContent=dive.end?'ここが限界点。これ以上近づくと、視界のほとんどが影に覆われます':'ホバリング中の観測者の時間の進み方';
+      $('dv2').textContent='あなたの1時間 ＝ 外の'+fmtDur(3600/dl);
+      $('dv3').textContent='外の1年 ＝ あなたの'+Math.round(365.25*dl)+'日 ・ 距離 '+cam.D.toFixed(2)+' r_s';}
+    const D=cam.D,incl=90-Math.abs(cam.el*180/Math.PI),dil=Math.sqrt(1-1/D);
+    const sh=2*Math.asin(Math.min(BC/D*dil,1))*180/Math.PI;
+    const ri=rIsco(prm.spin),omI=2/(Math.pow(2*ri,1.5)+prm.spin),orbits=simT*omI/(2*Math.PI);
+    $('hl').innerHTML=`<b>BLACK HOLE · PARTICLE OBSERVATION</b>\n<i>Schwarzschild metric / thin accretion disk</i>\n\n`+
+      `OBSERVER R   <b>${D.toFixed(2).padStart(7)}</b> r<sub>s</sub>\n`+
+      `INCLINATION  <b>${incl.toFixed(1).padStart(7)}</b> °\n`+
+      `AZIMUTH      <b>${(((cam.az*180/Math.PI)%360+360)%360).toFixed(1).padStart(7)}</b> °\n`+
+      `TIME DILATN  <b>${dil.toFixed(4).padStart(7)}</b> dτ/dt\n`+
+      `SHADOW Ø     <b>${sh.toFixed(2).padStart(7)}</b> °\n`+
+      `T (COORD)    <b>${simT.toFixed(0).padStart(7)}</b> r<sub>s</sub>/c\n`+
+      `INNER ORBITS <b>${orbits.toFixed(2).padStart(7)}</b>`;
+    $('hr').innerHTML=`FPS <b>${String(fps).padStart(4)}</b>\nPARTICLES <b>${fmtN(N)}</b>\nLENS IMAGES <b>3</b> <i>(direct / secondary / ring)</i>\nVERTICES <b>${fmtN(N*3.5)}</b>\nRENDER SCALE <b>${Math.round(rScale*100)}%</b>\nOBS-SAT r <b>${satR.toFixed(1)}</b> r_s  dτ/dt <b>${Math.sqrt(1-1/satR).toFixed(3)}</b>\nPROBES <b>${probes.length}</b>\n\n`+
+      `<i>r_s           1.000</i>\n<i>PHOTON SPHERE 1.500 r_s</i>\n<i>b_crit        2.598 r_s</i>\n<i>DISK INNER    ${ri.toFixed(3)} r_s</i>\n<i>T_orb(INNER) ${(2*Math.PI/omI).toFixed(1)} r_s/c</i>\n<i>DOPPLER ${prm.dop.toFixed(2)}  SPIN ${prm.spin.toFixed(2)}</i>`+
+      (hdrOK?'':'\n<i>HDR off</i>');
+  }
+
+  function frame(now){
+    const dt=Math.min((now-last)/1000,0.1);last=now;
+    if(!paused)simT+=dt*speed*12;
+    const kf=1-Math.exp(-dt*9);
+    if(dive){dive.t+=dt;const p=Math.min(dive.t/45,1),ee=p*p*(3-2*p),Dd=dive.D0*Math.pow(DMIN/dive.D0,ee);tgt.D=Dd;cam.D=Dd;
+      if(p>=1&&!dive.end)dive.end=true;}
+    cam.az+=(tgt.az-cam.az)*kf;cam.el+=(tgt.el-cam.el)*kf;cam.D*=Math.exp((Math.log(tgt.D)-Math.log(cam.D))*kf);
+    fc++;if(now-ft>=500){fps=Math.round(fc*1000/(now-ft));fc=0;ft=now;
+      if(now-start>2500){
+        if(fps<28){if(!slowSince)slowSince=now;else if(now-slowSince>1500){slowSince=0;
+            if(rScale>0.76)rScale=Math.max(0.75,rScale*0.85);
+            else if(autoQ&&N>200000)setCount(N>500000?500000:200000);
+            else if(rScale>0.5)rScale=Math.max(0.5,rScale*0.85);}}
+        else{slowSince=0;if(fps>55&&rScale<1){if(++fastN>6){rScale=Math.min(1,rScale*1.1);fastN=0;}}else fastN=0;}}
+      if(now-start>15000)autoQ=false;}
+    resize();
+    const D=cam.D,ce=Math.cos(cam.el);
+    const C=[D*ce*Math.sin(cam.az),D*Math.sin(cam.el),D*ce*Math.cos(cam.az)];
+    const F=[-C[0]/D,-C[1]/D,-C[2]/D];
+    let R=[F[2]*0-F[1]*0, 0, 0];R=[-F[2],0,F[0]];const rl=Math.hypot(R[0],R[2]);R=[R[0]/rl,0,R[2]/rl];
+    const U=[R[1]*F[2]-R[2]*F[1],R[2]*F[0]-R[0]*F[2],R[0]*F[1]-R[1]*F[0]];
+    const aspect=W/Ht,tanHalf=Math.max(Math.tan(15*Math.PI/180),Math.tan(26*Math.PI/180)/aspect)*(1+4*Math.min(Math.max((6.5-D)/3.5,0),1));
+    view={C,F,R,U,tanHalf,aspect};
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER,T0.f);gl.viewport(0,0,W,Ht);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+    // stars
+    gl.useProgram(PS.p);const su=PS.u;
+    gl.uniform3fv(su.uRight,R);gl.uniform3fv(su.uUp,U);gl.uniform3fv(su.uFwd,F);
+    gl.uniform1f(su.uD,D);gl.uniform1f(su.uTanHalf,tanHalf);gl.uniform1f(su.uAspect,aspect);gl.uniform1f(su.uDpr,dpr);
+    gl.uniform1f(su.uShadow,Math.asin(Math.min(BC/D*Math.sqrt(1-1/D),1)));
+    gl.bindVertexArray(svao);
+    for(let i=0;i<2;i++){gl.uniform1f(su.uImg,i);gl.drawArrays(gl.POINTS,0,NS);}
+    // disk
+    gl.useProgram(PD.p);const u=PD.u;
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,lensTex);gl.uniform1i(u.uLens,0);
+    gl.uniform3fv(u.uCam,C);gl.uniform3fv(u.uRight,R);gl.uniform3fv(u.uUp,U);gl.uniform3fv(u.uFwd,F);
+    gl.uniform1f(u.uD,D);gl.uniform1f(u.uTime,simT);gl.uniform1f(u.uTrail,prm.trail);
+    gl.uniform1f(u.uDop,prm.dop);gl.uniform1f(u.uThick,prm.thick);gl.uniform1f(u.uSpin,prm.spin);gl.uniform1f(u.uRin,rIsco(prm.spin));gl.uniform1f(u.uColor,prm.color);
+    gl.uniform1f(u.uTanHalf,tanHalf);gl.uniform1f(u.uAspect,aspect);
+    gl.uniform1f(u.uGain,0.011*(500000/N)*Math.sqrt(W*Ht/2.2e6));
+    gl.bindVertexArray(dvao);
+    for(const i of [0,1,2]){gl.uniform1f(u.uImg,i);gl.uniform1f(u.uMul,1<<i);gl.drawArraysInstanced(gl.LINES,0,2,N>>i);}
+    // satellite + probes
+    stepProbes(paused?0:dt*speed*12,paused?0:dt);
+    satR=buildObjects(simT,now).r;
+    gl.useProgram(PO.p);const ou=PO.u;
+    gl.uniform1i(ou.uLens,0);gl.uniform3fv(ou.uCam,C);gl.uniform3fv(ou.uRight,R);gl.uniform3fv(ou.uUp,U);gl.uniform3fv(ou.uFwd,F);
+    gl.uniform1f(ou.uD,D);gl.uniform1f(ou.uTanHalf,tanHalf);gl.uniform1f(ou.uAspect,aspect);gl.uniform1f(ou.uGain,.55);
+    gl.bindVertexArray(ovao);
+    for(const i of [0,1,2]){gl.uniform1f(ou.uImg,i);gl.drawArrays(gl.LINES,0,on);}
+    gl.disable(gl.BLEND);
+    // bloom
+    gl.bindVertexArray(evao);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,T1.f);gl.viewport(0,0,T1.w,T1.h);
+    gl.useProgram(PDn.p);gl.bindTexture(gl.TEXTURE_2D,T0.t);gl.uniform1i(PDn.u.uT,0);gl.uniform2f(PDn.u.uPx,1/W,1/Ht);gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.useProgram(PB.p);gl.uniform1i(PB.u.uT,0);
+    for(let k=0;k<2;k++){
+      gl.bindFramebuffer(gl.FRAMEBUFFER,T2.f);gl.bindTexture(gl.TEXTURE_2D,T1.t);gl.uniform2f(PB.u.uDir,(1+k)/T1.w,0);gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,T1.f);gl.bindTexture(gl.TEXTURE_2D,T2.t);gl.uniform2f(PB.u.uDir,0,(1+k)/T1.h);gl.drawArrays(gl.TRIANGLES,0,3);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,Ht);
+    gl.useProgram(PC.p);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T0.t);gl.uniform1i(PC.u.uH,0);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,T1.t);gl.uniform1i(PC.u.uB,1);gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1f(PC.u.uExpo,1.4*prm.expo);gl.uniform1f(PC.u.uT,now%1000);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+
+    if(now-hudT>250){hudT=now;hud();}
+    requestAnimationFrame(frame);
+  }
+  $('load').remove();
+  requestAnimationFrame(t=>{last=t;start=t;frame(t);});
+}
+setTimeout(()=>{try{main();}catch(err){const l=$('load');if(l)l.textContent='初期化に失敗しました: '+err.message;console.error(err);}},30);
+}
+</script>
+</body>
+</html>
